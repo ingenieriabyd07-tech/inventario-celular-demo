@@ -17,7 +17,7 @@ Uso:
 """
 
 # ---------------- Parámetros ----------------
-PUERTO = 8765
+PUERTO = 8766                     # 8765 lo usa el servidor del sticker NFC del portapapeles
 INDICE_CAMARA = 0                 # 0 = cámara principal del PC
 SEGUNDOS_APAGAR_CAMARA = 20       # se apaga si nadie la mira
 PAGINA_CELULAR = "https://ingenieriabyd07-tech.github.io/inventario-celular-demo/"
@@ -74,7 +74,8 @@ _u = urlparse(PAGINA_CELULAR)
 ORIGENES = {f"{_u.scheme}://{_u.netloc}", f"http://localhost:{PUERTO}", f"http://127.0.0.1:{PUERTO}"}
 
 ESTADO = {"tunel": "", "tunel_error": "", "inicio": dt.datetime.now()}
-CLAVE = ""
+CLAVE = ""          # clave de la dueña: todos los permisos
+CLAVE_EMP = ""      # clave de la empleada: registra, y lo suyo queda por revisar
 LOCK_EXCEL = threading.Lock()
 
 
@@ -87,20 +88,24 @@ def log(msg):
 
 
 # ---------------- Excel ----------------
-ENC_INV = ["Código", "Producto", "Unidad", "Existencia", "Mínimo", "Sale de", "Contenido"]
-ENC_MOV = ["Fecha", "Hora", "Tipo", "Código", "Producto", "Cantidad", "Unidad", "Nota", "Desde"]
-# Código, producto, unidad, existencia, mínimo, granel del que sale, contenido por unidad
+ENC_INV = ["Código", "Producto", "Unidad", "Existencia", "Mínimo", "Sale de", "Contenido", "Caneca"]
+ENC_MOV = ["Fecha", "Hora", "Tipo", "Código", "Producto", "Cantidad", "Unidad", "Nota", "Desde", "Registro", "Quién", "Revisión"]
+# Código, producto, unidad, existencia, mínimo, granel del que sale, contenido por unidad,
+# cuánto trae una caneca o bulto (en la unidad del producto; vacío si no se maneja por caneca)
 EJEMPLO = [
-    ("DET", "Detergente lavadora (granel)", "L", 69, 20, None, None),
-    ("DET-GAL", "Detergente lavadora, galón", "und", 14, 5, "DET", 3.785),
-    ("DET-LIT", "Detergente lavadora, litro", "und", 22, 8, "DET", 1),
-    ("CLO", "Cloro 5,25 % (granel)", "L", 46, 20, None, None),
-    ("CLO-GAL", "Cloro 5,25 %, galón", "und", 3, 5, "CLO", 3.785),
-    ("EMO", "Esencia morada", "ml", 900, 1000, None, None),
-    ("PIS", "Cloro granulado piscina (granel)", "kg", 72, 45, None, None),
-    ("PIS-LB", "Cloro granulado piscina, libra", "und", 14, 5, "PIS", 0.5),
-    ("ESC", "Escoba", "und", 15, 4, None, None),
-    ("TRA", "Trapero", "und", 3, 4, None, None),
+    ("DET", "Detergente lavadora (granel)", "L", 69, 20, None, None, 20),
+    ("DET-GAL", "Detergente lavadora, galón", "und", 14, 5, "DET", 3.785, None),
+    ("DET-LIT", "Detergente lavadora, litro", "und", 22, 8, "DET", 1, None),
+    ("DES", "Desinfectante de piso (granel)", "L", 31, 20, None, None, 20),
+    ("CLO", "Cloro 5,25 % (granel)", "L", 46, 20, None, None, 20),
+    ("CLO-GAL", "Cloro 5,25 %, galón", "und", 3, 5, "CLO", 3.785, None),
+    ("ALC", "Alcohol 70 % (granel)", "L", 36, 20, None, None, 20),
+    ("EMO", "Esencia morada", "ml", 900, 1000, None, None, None),
+    ("EAM", "Esencia amarilla", "ml", 3100, 1000, None, None, None),
+    ("PIS", "Cloro granulado piscina (granel)", "kg", 72, 45, None, None, 45),
+    ("PIS-LB", "Cloro granulado piscina, libra", "und", 14, 5, "PIS", 0.5, None),
+    ("ESC", "Escoba", "und", 15, 4, None, None, None),
+    ("TRA", "Trapero", "und", 3, 4, None, None, None),
 ]
 TIPOS = {"producido": "Producido", "empacado": "Empacado", "descontado": "Descontado"}
 
@@ -115,7 +120,7 @@ def crear_excel():
         inv.append(list(fila))
     mov = wb.create_sheet("Movimientos")
     mov.append(ENC_MOV)
-    for hoja, anchos in ((inv, [11, 34, 9, 12, 10, 10, 11]), (mov, [12, 8, 12, 10, 34, 11, 9, 30, 10])):
+    for hoja, anchos in ((inv, [11, 34, 9, 12, 10, 10, 11, 9]), (mov, [12, 8, 16, 10, 34, 11, 9, 30, 10, 18, 10, 16])):
         for i, ancho in enumerate(anchos, 1):
             hoja.column_dimensions[get_column_letter(i)].width = ancho
         for celda in hoja[1]:
@@ -127,6 +132,49 @@ def crear_excel():
         fila[4].number_format = "#,##0.00"
         fila[6].number_format = "0.000"
     wb.save(EXCEL)
+
+
+def migrar_excel():
+    """Agrega la columna Caneca y los productos de ejemplo que falten a un Excel creado antes."""
+    with LOCK_EXCEL:
+        wb = openpyxl.load_workbook(EXCEL)
+        try:
+            inv = wb["Inventario"]
+            cambios = False
+            if str(inv.cell(row=1, column=8).value or "").strip() != "Caneca":
+                inv.cell(row=1, column=8, value="Caneca")
+                inv.cell(row=1, column=8).font = Font(bold=True)
+                inv.cell(row=1, column=8).fill = PatternFill("solid", fgColor="E7ECEF")
+                inv.column_dimensions["H"].width = 9
+                cambios = True
+            por_codigo = {e[0]: e for e in EJEMPLO}
+            existentes = set()
+            for fila in inv.iter_rows(min_row=2):
+                cod = str(fila[0].value or "").strip()
+                if not cod:
+                    continue
+                existentes.add(cod)
+                celda = inv.cell(row=fila[0].row, column=8)
+                if celda.value in (None, "") and cod in por_codigo and por_codigo[cod][7]:
+                    celda.value = por_codigo[cod][7]
+                    cambios = True
+            mov = wb["Movimientos"]
+            for col, nombre, ancho in ((10, "Registro", 18), (11, "Quién", 10), (12, "Revisión", 16)):
+                if str(mov.cell(row=1, column=col).value or "").strip() != nombre:
+                    mov.cell(row=1, column=col, value=nombre)
+                    mov.cell(row=1, column=col).font = Font(bold=True)
+                    mov.cell(row=1, column=col).fill = PatternFill("solid", fgColor="E7ECEF")
+                    mov.column_dimensions[get_column_letter(col)].width = ancho
+                    cambios = True
+            for e in EJEMPLO:
+                if e[0] not in existentes and e[0] in ("DES", "ALC", "EAM"):
+                    inv.append(list(e))
+                    cambios = True
+            if cambios:
+                guardar(wb)
+                log("Actualicé el Excel: columna Caneca y productos para producción.")
+        finally:
+            wb.close()
 
 
 def numero(v, defecto=0.0):
@@ -143,9 +191,10 @@ def numero(v, defecto=0.0):
 def leer_productos(wb):
     lista = []
     for fila in wb["Inventario"].iter_rows(min_row=2, values_only=True):
-        fila = (list(fila) + [None] * 7)[:7]
+        fila = (list(fila) + [None] * 8)[:8]
         if not fila[0]:
             continue
+        caneca = numero(fila[7], 0) if fila[7] not in (None, "") else 0
         lista.append({
             "codigo": str(fila[0]).strip(),
             "producto": str(fila[1] or ""),
@@ -154,6 +203,7 @@ def leer_productos(wb):
             "minimo": round(numero(fila[4]), 4),
             "origen": str(fila[5]).strip() if fila[5] else "",
             "contenido": numero(fila[6], None) if fila[6] not in (None, "") else None,
+            "caneca": caneca if caneca > 0 else None,
         })
     return lista
 
@@ -162,20 +212,48 @@ def leer_movimientos(wb, n=MOVIMIENTOS_EN_RESPUESTA):
     filas = [f for f in wb["Movimientos"].iter_rows(min_row=2, values_only=True) if f and f[0]]
     salida = []
     for f in reversed(filas[-n:]):
-        f = (list(f) + [None] * 9)[:9]
+        f = (list(f) + [None] * 12)[:12]
         fecha = f[0].strftime("%Y-%m-%d") if hasattr(f[0], "strftime") else str(f[0])
         salida.append({"fecha": fecha, "hora": str(f[1] or ""), "tipo": str(f[2] or ""), "codigo": str(f[3] or ""),
                        "producto": str(f[4] or ""), "cantidad": numero(f[5]), "unidad": str(f[6] or ""),
-                       "nota": str(f[7] or ""), "desde": str(f[8] or "")})
+                       "nota": str(f[7] or ""), "desde": str(f[8] or ""), "registro": str(f[9] or ""),
+                       "quien": str(f[10] or ""), "revision": str(f[11] or "")})
     return salida
+
+
+def leer_pendientes(wb):
+    """Registros de la empleada que la dueña todavía no revisa, agrupados por registro."""
+    grupos = {}
+    for f in wb["Movimientos"].iter_rows(min_row=2, values_only=True):
+        f = (list(f) + [None] * 12)[:12]
+        if not f[0] or str(f[11] or "") != "Por revisar":
+            continue
+        fecha = f[0].strftime("%Y-%m-%d") if hasattr(f[0], "strftime") else str(f[0])
+        g = grupos.setdefault(str(f[9]), {"id": str(f[9]), "fecha": fecha, "hora": str(f[1] or ""),
+                                           "quien": str(f[10] or ""), "filas": []})
+        g["filas"].append({"tipo": str(f[2] or ""), "codigo": str(f[3] or ""), "producto": str(f[4] or ""),
+                           "cantidad": numero(f[5]), "unidad": str(f[6] or ""), "nota": str(f[7] or "")})
+    return list(grupos.values())
+
+
+def estado_excel(wb, ahora=None):
+    return {"productos": leer_productos(wb), "movimientos": leer_movimientos(wb), "pendientes": leer_pendientes(wb),
+            "actualizado": (ahora or dt.datetime.now()).isoformat(timespec="seconds")}
+
+
+def nuevo_registro(ahora):
+    return ahora.strftime("%Y%m%d-%H%M%S-") + secrets.token_hex(2)
+
+
+def revision_inicial(quien):
+    return "Por revisar" if quien == "Empleada" else ""
 
 
 def foto_inventario():
     with LOCK_EXCEL:
         wb = openpyxl.load_workbook(EXCEL)
         try:
-            return {"productos": leer_productos(wb), "movimientos": leer_movimientos(wb),
-                    "actualizado": dt.datetime.now().isoformat(timespec="seconds")}
+            return estado_excel(wb)
         finally:
             wb.close()
 
@@ -203,7 +281,7 @@ def guardar(wb):
         raise ErrorUsuario("El Excel está abierto en el PC. Ciérrelo y vuelva a intentar.")
 
 
-def registrar(tipo, codigo, cantidad, nota, desde):
+def registrar(tipo, codigo, cantidad, nota, desde, quien="Dueña"):
     if tipo not in TIPOS:
         raise ErrorUsuario("Tipo de movimiento desconocido.")
     if not isinstance(cantidad, (int, float)) or cantidad <= 0 or cantidad > 1e7:
@@ -246,13 +324,130 @@ def registrar(tipo, codigo, cantidad, nota, desde):
                 renglones.append([TIPOS[tipo], codigo, fila[1].value, cantidad, unidad, nota])
                 renglones.append(["Empacado (sale)", origen, fo[1].value, -usa, fo[2].value, f"Para {fmt(cantidad)} {unidad} de {codigo}"])
             mov = wb["Movimientos"]
+            reg = nuevo_registro(ahora)
             for r in renglones:
-                mov.append([ahora.date(), ahora.strftime("%H:%M")] + r + [desde])
+                mov.append([ahora.date(), ahora.strftime("%H:%M")] + r + [desde, reg, quien, revision_inicial(quien)])
                 mov.cell(row=mov.max_row, column=1).number_format = "yyyy-mm-dd"
             respaldo_diario()
             guardar(wb)
-            return {"productos": leer_productos(wb), "movimientos": leer_movimientos(wb),
-                    "actualizado": ahora.isoformat(timespec="seconds")}
+            return estado_excel(wb, ahora)
+        finally:
+            wb.close()
+
+
+def registrar_produccion(datos, desde, quien="Dueña"):
+    """Una tanda: suma las canecas del producto y descuenta todos los insumos en un solo guardado."""
+    producto = str(datos.get("producto", "")).strip()
+    canecas = datos.get("canecas")
+    if isinstance(canecas, str):
+        canecas = numero(canecas, -1)
+    if not isinstance(canecas, (int, float)) or canecas <= 0 or canecas > 1000:
+        raise ErrorUsuario("Escriba cuántas canecas salieron.")
+    insumos = datos.get("insumos") or []
+    if not isinstance(insumos, list) or len(insumos) > 12:
+        raise ErrorUsuario("La lista de insumos no es válida.")
+    nota = str(datos.get("nota") or "")[:120]
+    with LOCK_EXCEL:
+        wb = openpyxl.load_workbook(EXCEL)
+        try:
+            inv = wb["Inventario"]
+            filas = {str(r[0].value).strip(): r for r in inv.iter_rows(min_row=2) if r[0].value}
+
+            def caneca_de(fila):
+                return numero(fila[7].value, 0) if len(fila) > 7 and fila[7].value not in (None, "") else 0
+
+            if producto not in filas:
+                raise ErrorUsuario("Ese producto no está en el Excel.")
+            fp = filas[producto]
+            cap = caneca_de(fp)
+            if cap <= 0:
+                raise ErrorUsuario(f"{fp[1].value}: falta el tamaño de la caneca en la columna Caneca del Excel.")
+            entra = round(canecas * cap, 4)
+            salen = {}
+            for ins in insumos:
+                if not isinstance(ins, dict):
+                    raise ErrorUsuario("La lista de insumos no es válida.")
+                cod = str(ins.get("codigo", "")).strip()
+                q = ins.get("cantidad")
+                if isinstance(q, str):
+                    q = numero(q, -1)
+                if cod not in filas:
+                    raise ErrorUsuario("Uno de los insumos no está en el Excel.")
+                if cod == producto:
+                    raise ErrorUsuario("El insumo no puede ser el mismo producto que se preparó.")
+                if not isinstance(q, (int, float)) or q <= 0 or q > 1e7:
+                    raise ErrorUsuario(f"Escriba cuánto se gastó de {filas[cod][1].value}.")
+                if ins.get("en") == "canecas":
+                    capi = caneca_de(filas[cod])
+                    if capi <= 0:
+                        raise ErrorUsuario(f"{filas[cod][1].value} no se maneja por caneca.")
+                    q = q * capi
+                salen[cod] = round(salen.get(cod, 0) + q, 4)
+            for cod, q in salen.items():
+                exi = numero(filas[cod][3].value)
+                if q > exi + 1e-9:
+                    raise ErrorUsuario(f"No alcanza {filas[cod][1].value}: hay {fmt(exi)} {filas[cod][2].value} y se gastan {fmt(q)}.")
+            ahora = dt.datetime.now()
+            tanda = f"Tanda de {fmt(canecas)} caneca{'s' if canecas != 1 else ''}"
+            renglones = []
+            fp[3].value = round(numero(fp[3].value) + entra, 4)
+            renglones.append(["Producido", producto, fp[1].value, entra, str(fp[2].value or ""), (tanda + (". " + nota if nota else ""))])
+            for cod, q in salen.items():
+                fi = filas[cod]
+                fi[3].value = round(numero(fi[3].value) - q, 4)
+                renglones.append(["Insumo de producción", cod, fi[1].value, -q, str(fi[2].value or ""), f"Para {tanda.lower()} de {producto}"])
+            mov = wb["Movimientos"]
+            reg = nuevo_registro(ahora)
+            for r in renglones:
+                mov.append([ahora.date(), ahora.strftime("%H:%M")] + r + [desde, reg, quien, revision_inicial(quien)])
+                mov.cell(row=mov.max_row, column=1).number_format = "yyyy-mm-dd"
+            respaldo_diario()
+            guardar(wb)
+            return estado_excel(wb, ahora)
+        finally:
+            wb.close()
+
+
+def revisar(registro, accion, desde):
+    """La dueña aprueba o anula lo que registró la empleada. Anular devuelve el inventario y deja constancia."""
+    if accion not in ("aprobar", "anular", "aprobar_todo"):
+        raise ErrorUsuario("Acción de revisión desconocida.")
+    with LOCK_EXCEL:
+        wb = openpyxl.load_workbook(EXCEL)
+        try:
+            mov = wb["Movimientos"]
+            ahora = dt.datetime.now()
+            hhmm = ahora.strftime("%H:%M")
+            filas = [r for r in mov.iter_rows(min_row=2) if len(r) >= 12 and str(r[11].value or "") == "Por revisar"
+                     and (accion == "aprobar_todo" or str(r[9].value or "") == str(registro))]
+            if not filas:
+                raise ErrorUsuario("Ese registro ya fue revisado.")
+            if accion in ("aprobar", "aprobar_todo"):
+                for r in filas:
+                    r[11].value = f"Aprobado {hhmm}"
+            else:
+                prods = {str(x[0].value).strip(): x for x in wb["Inventario"].iter_rows(min_row=2) if x[0].value}
+                nuevos = {}
+                for r in filas:
+                    cod = str(r[3].value or "").strip()
+                    if cod not in prods:
+                        raise ErrorUsuario(f"{r[4].value}: ya no está en el Excel; corríjalo a mano.")
+                    nuevos[cod] = round(nuevos.get(cod, numero(prods[cod][3].value)) - numero(r[5].value), 4)
+                for cod, v in nuevos.items():
+                    if v < -1e-9:
+                        raise ErrorUsuario(f"No se puede anular: {prods[cod][1].value} quedaría en negativo. "
+                                           "Seguramente ya se usó; corríjalo con un conteo.")
+                for cod, v in nuevos.items():
+                    prods[cod][3].value = v
+                hora_orig = str(filas[0][1].value or "")
+                for r in filas:
+                    r[11].value = f"Anulado {hhmm}"
+                for r in list(filas):
+                    mov.append([ahora.date(), hhmm, "Anulación", r[3].value, r[4].value, -numero(r[5].value), r[6].value,
+                                f"Anula lo registrado a las {hora_orig}", desde, r[9].value, "Dueña", ""])
+                    mov.cell(row=mov.max_row, column=1).number_format = "yyyy-mm-dd"
+            guardar(wb)
+            return estado_excel(wb, ahora)
         finally:
             wb.close()
 
@@ -329,37 +524,54 @@ CAMARA = Camara(INDICE_CAMARA)
 
 
 # ---------------- Clave ----------------
-def cargar_clave(nueva=False):
+def leer_config():
     DATOS.mkdir(parents=True, exist_ok=True)
-    cfg = {}
     if CONFIG.exists():
         try:
-            cfg = json.loads(CONFIG.read_text(encoding="utf-8"))
+            return json.loads(CONFIG.read_text(encoding="utf-8"))
         except ValueError:
-            cfg = {}
+            pass
+    return {}
+
+
+def cargar_claves(nueva=False, nueva_emp=False):
+    """La clave de siempre queda para la dueña; la empleada tiene la suya y se puede cambiar sin tocar la otra."""
+    cfg = leer_config()
+    cambio = False
     if nueva or not cfg.get("clave"):
         cfg["clave"] = secrets.token_urlsafe(12)
+        cambio = True
+        log("Clave nueva de la dueña: su celular debe volver a escanear el código.")
+    if nueva_emp or not cfg.get("clave_empleada"):
+        cfg["clave_empleada"] = secrets.token_urlsafe(12)
+        cambio = True
+        log("Clave nueva de la empleada: su celular debe volver a escanear el código.")
+    if cambio:
         CONFIG.write_text(json.dumps(cfg, indent=2), encoding="utf-8")
-        log("Clave nueva creada. Los celulares deben volver a escanear el código.")
-    return cfg["clave"]
+    return cfg["clave"], cfg["clave_empleada"]
 
 
-def enlace_celular():
+def renovar_clave_empleada():
+    global CLAVE_EMP
+    _, CLAVE_EMP = cargar_claves(nueva_emp=True)
+
+
+def enlace_celular(clave):
     if not ESTADO["tunel"]:
         return ""
-    return f"{PAGINA_CELULAR}#s={quote(ESTADO['tunel'], safe='')}&k={quote(CLAVE, safe='')}"
+    return f"{PAGINA_CELULAR}#s={quote(ESTADO['tunel'], safe='')}&k={quote(clave, safe='')}"
 
 
-def enlace_tunel_directo():
+def enlace_tunel_directo(clave):
     # La misma página servida por el puente a través del túnel; no depende de GitHub Pages.
     if not ESTADO["tunel"]:
         return ""
     t = ESTADO["tunel"]
-    return f"{t}/app/#s={quote(t, safe='')}&k={quote(CLAVE, safe='')}"
+    return f"{t}/app/#s={quote(t, safe='')}&k={quote(clave, safe='')}"
 
 
-def enlace_local():
-    return f"http://localhost:{PUERTO}/app/#s={quote(f'http://localhost:{PUERTO}', safe='')}&k={quote(CLAVE, safe='')}"
+def enlace_local(clave):
+    return f"http://localhost:{PUERTO}/app/#s={quote(f'http://localhost:{PUERTO}', safe='')}&k={quote(clave, safe='')}"
 
 
 def qr_png_base64(texto):
@@ -373,16 +585,22 @@ def qr_png_base64(texto):
 
 def pagina_conectar():
     tunel = ESTADO["tunel"]
-    qr = qr_png_base64(enlace_celular())
     if tunel:
-        qr_b = qr_png_base64(enlace_tunel_directo())
-        bloque = (f'<img src="data:image/png;base64,{qr}" alt="Código QR para el celular" width="300" height="300">'
-                  f'<p>Escanee este código con la cámara del celular. Queda guardado y no hay que repetirlo, '
-                  f'salvo que cambie la clave.</p><p class="mut">Túnel activo: {tunel}</p>'
-                  f'<details><summary>Plan B: si GitHub Pages muestra 404</summary>'
-                  f'<img src="data:image/png;base64,{qr_b}" alt="Código QR directo por el túnel" width="220" height="220">'
-                  f'<p class="mut">Abre la misma página directo por el túnel. Sirve mientras GitHub termina de publicar, '
-                  f'pero hay que volver a escanearlo cada vez que se reinicia el puente.</p></details>')
+        def tarjeta(titulo, texto, clave):
+            qr = qr_png_base64(enlace_celular(clave))
+            return (f'<section class="rol"><h2>{titulo}</h2><img src="data:image/png;base64,{qr}" alt="Código QR: {titulo}" width="240" height="240">'
+                    f'<p class="mut">{texto}</p></section>')
+        qr_bd = qr_png_base64(enlace_tunel_directo(CLAVE))
+        qr_be = qr_png_base64(enlace_tunel_directo(CLAVE_EMP))
+        bloque = ('<p>Cada persona escanea <b>su</b> código con la cámara del celular. Queda guardado y no hay que repetirlo.</p>'
+                  '<div class="roles">'
+                  + tarjeta("Celular de la dueña", "Todos los permisos: registrar, revisar lo de la empleada, anular, ver la cámara y desconectar celulares.", CLAVE)
+                  + tarjeta("Celular de la empleada", "Registra producción, empaque y salidas. Lo suyo cuenta al instante y queda marcado para que la dueña lo revise.", CLAVE_EMP)
+                  + f'</div><p class="mut">Túnel activo: {tunel}</p>'
+                  f'<details><summary>Plan B: si GitHub Pages muestra 404</summary><div class="roles">'
+                  f'<section class="rol"><h2>Dueña</h2><img src="data:image/png;base64,{qr_bd}" alt="Plan B dueña" width="180" height="180"></section>'
+                  f'<section class="rol"><h2>Empleada</h2><img src="data:image/png;base64,{qr_be}" alt="Plan B empleada" width="180" height="180"></section></div>'
+                  f'<p class="mut">Abre la misma página directo por el túnel. Hay que volver a escanearlo cada vez que se reinicia el puente.</p></details>')
     elif ESTADO["tunel_error"]:
         bloque = f'<p class="err">{ESTADO["tunel_error"]}</p>'
     else:
@@ -391,12 +609,14 @@ def pagina_conectar():
     return f"""<!doctype html><html lang="es"><head><meta charset="utf-8">{recarga}
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>Conectar el celular</title>
 <style>body{{font-family:system-ui,Segoe UI,Arial,sans-serif;background:#f3f5f6;color:#13191d;margin:0;display:grid;place-items:center;min-height:100vh}}
-main{{background:#fff;border:1px solid #d6dee3;border-radius:14px;padding:28px;max-width:460px;display:grid;gap:12px;justify-items:center;text-align:center}}
+main{{background:#fff;border:1px solid #d6dee3;border-radius:14px;padding:28px;max-width:640px;display:grid;gap:12px;justify-items:center;text-align:center}}
+.roles{{display:flex;flex-wrap:wrap;gap:16px;justify-content:center}}.rol{{border:1px solid #d6dee3;border-radius:12px;padding:12px;width:270px;display:grid;gap:6px;justify-items:center}}
+h2{{font-size:1.05rem;margin:0}}
 h1{{font-size:1.35rem;margin:0}}.mut{{color:#62707a;font-size:.88rem;word-break:break-all}}.err{{color:#ad2f1b;font-weight:600}}
 a{{color:#1b5ca4}}details{{border-top:1px solid #d6dee3;padding-top:10px;width:100%}}summary{{cursor:pointer;font-weight:600;color:#3b4750}}</style></head><body><main>
 <h1>Conectar el celular al puente</h1>{bloque}
-<p class="mut">Para probar en este PC: <a href="{enlace_local()}">abrir la página aquí</a>.</p>
-<p class="mut">No muestre este código a nadie más: quien lo escanee puede ver la cámara y mover el inventario.</p>
+<p class="mut">Para probar en este PC: <a href="{enlace_local(CLAVE)}">como dueña</a> · <a href="{enlace_local(CLAVE_EMP)}">como empleada</a>.</p>
+<p class="mut">No muestre el código de la dueña a nadie más: quien lo escanee tiene todos los permisos. Si la empleada deja de trabajar, la dueña la desconecta desde su celular.</p>
 </main></body></html>"""
 
 
@@ -438,12 +658,22 @@ class Manejador(BaseHTTPRequestHandler):
         host = (self.headers.get("Host") or "").rsplit(":", 1)[0]
         return self.client_address[0] in ("127.0.0.1", "::1") and host in ("localhost", "127.0.0.1")
 
-    def _autorizado(self):
+    def _rol(self):
         dada = (self.headers.get("X-Clave") or "").encode("utf-8", "ignore")
         if hmac.compare_digest(dada, CLAVE.encode("utf-8")):
-            return True
+            return "Dueña"
+        if CLAVE_EMP and hmac.compare_digest(dada, CLAVE_EMP.encode("utf-8")):
+            return "Empleada"
         time.sleep(0.8)
-        return False
+        return None
+
+    def _respuesta(self, rol, datos):
+        datos = dict(datos)
+        datos["rol"] = rol
+        if rol != "Dueña":
+            datos["pendientes_n"] = len(datos.get("pendientes") or [])
+            datos["pendientes"] = []
+        return datos
 
     def _desde(self):
         return "Celular" if self.headers.get("Cf-Connecting-Ip") else "Este PC"
@@ -479,14 +709,17 @@ class Manejador(BaseHTTPRequestHandler):
                 return self._estatico(ruta)
             if not ruta.startswith("/api/"):
                 return self._enviar(404, {"error": "No existe"})
-            if not self._autorizado():
+            rol = self._rol()
+            if not rol:
                 return self._enviar(401, {"error": "Clave incorrecta"})
             if ruta == "/api/estado":
                 return self._enviar(200, {"ok": True, "hora": dt.datetime.now().isoformat(timespec="seconds"),
                                           "excel": EXCEL.name, "camara": CAMARA.disponible})
             if ruta == "/api/inventario":
-                return self._enviar(200, foto_inventario())
+                return self._enviar(200, self._respuesta(rol, foto_inventario()))
             if ruta == "/api/camara":
+                if rol != "Dueña":
+                    return self._enviar(403, {"error": "La cámara solo la ve la dueña."})
                 imagen = CAMARA.foto()
                 if not imagen:
                     return self._enviar(503, {"error": "No se pudo leer la cámara del PC."})
@@ -500,20 +733,37 @@ class Manejador(BaseHTTPRequestHandler):
 
     def do_POST(self):
         ruta = urlparse(self.path).path
-        if ruta != "/api/movimiento":
+        if ruta not in ("/api/movimiento", "/api/produccion", "/api/revision", "/api/empleada/desconectar"):
             return self._enviar(404, {"error": "No existe"})
-        if not self._autorizado():
+        rol = self._rol()
+        if not rol:
             return self._enviar(401, {"error": "Clave incorrecta"})
+        if ruta in ("/api/revision", "/api/empleada/desconectar") and rol != "Dueña":
+            return self._enviar(403, {"error": "Eso solo lo puede hacer la dueña."})
         try:
             largo = int(self.headers.get("Content-Length") or 0)
             if largo <= 0 or largo > 10000:
                 raise ErrorUsuario("Pedido vacío o demasiado grande.")
             datos = json.loads(self.rfile.read(largo).decode("utf-8"))
+            if not isinstance(datos, dict):
+                raise ValueError
+            if ruta == "/api/empleada/desconectar":
+                renovar_clave_empleada()
+                log("La dueña desconectó el celular de la empleada (clave nueva).")
+                return self._enviar(200, {"ok": True})
+            if ruta == "/api/revision":
+                resultado = revisar(str(datos.get("id", "")), str(datos.get("accion", "")), self._desde())
+                log(f"Dueña: {datos.get('accion')} {datos.get('id') or ''}")
+                return self._enviar(200, self._respuesta(rol, resultado))
+            if ruta == "/api/produccion":
+                resultado = registrar_produccion(datos, self._desde(), rol)
+                log(f"{rol}: producción de {datos.get('canecas')} canecas de {datos.get('producto')}, {len(datos.get('insumos') or [])} insumos")
+                return self._enviar(200, self._respuesta(rol, resultado))
             cantidad = datos.get("cantidad")
             if isinstance(cantidad, str):
                 cantidad = numero(cantidad, -1)
-            resultado = registrar(str(datos.get("tipo", "")), str(datos.get("codigo", "")).strip(),
-                                  cantidad, datos.get("nota", ""), self._desde())
+            resultado = self._respuesta(rol, registrar(str(datos.get("tipo", "")), str(datos.get("codigo", "")).strip(),
+                                                       cantidad, datos.get("nota", ""), self._desde(), rol))
             log(f"{self._desde()}: {datos.get('tipo')} {cantidad} de {datos.get('codigo')}")
             return self._enviar(200, resultado)
         except ErrorUsuario as e:
@@ -580,17 +830,22 @@ def publicar_direccion(url):
 
 # ---------------- Arranque ----------------
 def main():
-    global CLAVE
+    global CLAVE, CLAVE_EMP
     ap = argparse.ArgumentParser(description="Puente de ejemplo: Excel y cámara del PC para el celular.")
     ap.add_argument("--sin-tunel", action="store_true", help="solo en este PC, sin túnel")
-    ap.add_argument("--nueva-clave", action="store_true", help="crea una clave nueva")
+    ap.add_argument("--nueva-clave", action="store_true", help="crea una clave nueva para la dueña")
+    ap.add_argument("--nueva-clave-empleada", action="store_true", help="crea una clave nueva para la empleada")
     ap.add_argument("--no-abrir", action="store_true", help="no abre el navegador al arrancar")
     args = ap.parse_args()
 
     if not EXCEL.exists():
         crear_excel()
         log(f"Creé el Excel de ejemplo: {EXCEL}")
-    CLAVE = cargar_clave(args.nueva_clave)
+    try:
+        migrar_excel()
+    except ErrorUsuario as e:
+        log(f"No pude actualizar el Excel: {e}")
+    CLAVE, CLAVE_EMP = cargar_claves(args.nueva_clave, args.nueva_clave_empleada)
 
     servidor = ThreadingHTTPServer(("127.0.0.1", PUERTO), Manejador)
     threading.Thread(target=servidor.serve_forever, daemon=True).start()

@@ -94,6 +94,34 @@ input,select{width:100%;min-width:0;padding:11px 12px;border:1px solid var(--lin
 .empty{color:var(--muted)}
 .hero{display:grid;gap:14px;padding-top:28px}
 .steps{margin:0;padding-left:1.2rem;display:grid;gap:6px;color:var(--ink-2)}
+/* Pantalla de producción (se abre con el sticker NFC: #produccion) */
+.lbl{font-size:.92rem;font-weight:700;color:var(--ink-2)}
+.opts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.opt{border:2px solid var(--line);background:var(--card);border-radius:12px;padding:12px 10px;text-align:left;font-weight:650;cursor:pointer;min-height:58px;display:grid;gap:2px}
+.opt small{font-weight:500}
+.opt[aria-checked="true"]{border-color:var(--code);background:var(--sel)}
+.step{display:grid;grid-template-columns:52px minmax(0,1fr) 52px;gap:8px;align-items:center}
+.step button{height:52px;border-radius:12px;border:1px solid var(--line);background:var(--card-2);font-size:1.5rem;font-weight:700;cursor:pointer}
+.step input{text-align:center;font-size:1.4rem;font-weight:700;font-variant-numeric:tabular-nums;height:52px}
+.ins{border:1px solid var(--line);border-radius:12px;padding:10px;display:grid;gap:8px}
+.ins-h{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center}
+.ins .q{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center}
+.ins .step{grid-template-columns:46px minmax(0,1fr) 46px}
+.ins .step button{height:46px;font-size:1.3rem}
+.ins .step input{height:46px;font-size:1.15rem}
+.quitar{border:0;background:transparent;color:var(--muted);padding:8px;cursor:pointer;display:inline-flex}
+.btn.big{min-height:58px;font-size:1.12rem}
+.listo{display:grid;gap:12px;justify-items:center;text-align:center;padding:18px 6px}
+.listo .ok-ic{width:64px;height:64px;border-radius:50%;background:var(--ok-soft);color:var(--ok);display:grid;place-items:center}
+.listo .ok-ic .i{width:34px;height:34px;stroke-width:2.6}
+.aviso-prod{background:var(--sel);border-radius:12px;padding:12px 14px;font-weight:600}
+/* Perfiles: revisión de la dueña */
+.chip.warn{background:var(--warn-soft);color:var(--warn)}
+.chip.neu{background:var(--card-2);color:var(--ink-2)}
+.rev-b{display:flex;gap:8px;margin-top:6px}
+.rev-b .btn{flex:1}
+.btn.mal{color:var(--bad);border-color:var(--bad)}
+.rol{font-weight:600;color:var(--muted);font-size:.9rem}
 details summary{cursor:pointer;color:var(--ink-2);font-weight:600}
 details[open] summary{margin-bottom:10px}
 </style>
@@ -104,6 +132,7 @@ details[open] summary{margin-bottom:10px}
   <!-- Emparejar el celular -->
   <section id="vista-conectar" class="hero" hidden>
     <div style="display:flex;align-items:center;gap:10px"><span class="mark" aria-hidden="true">AT</span><div><b>Asepsia Total</b><br><small>Inventario de ejemplo</small></div></div>
+    <p class="aviso-prod" id="c-prod" hidden>Este es el sticker de producción. Conecte el celular una sola vez y la próxima vez que lo acerque se abre directo para registrar.</p>
     <h1>Conecte este celular con el PC</h1>
     <ol class="steps">
       <li>En el PC, abra <b>Iniciar puente</b>. Se abre una página con un código QR.</li>
@@ -121,15 +150,56 @@ details[open] summary{margin-bottom:10px}
     </details>
   </section>
 
+  <!-- Producción: se abre al acercar el sticker NFC (dirección terminada en #produccion) -->
+  <div id="vista-prod" hidden style="display:grid;gap:14px">
+    <header class="top">
+      <span class="mark" aria-hidden="true">AT</span>
+      <div class="brand"><b>Registrar producción</b><small id="p-hora">Sticker de producción</small></div>
+      <span class="pill" id="p-estado">Conectando</span>
+    </header>
+    <section class="card" id="p-form">
+      <div style="display:grid;gap:8px"><span class="lbl">¿Qué se preparó?</span><div class="opts" id="p-prod" role="radiogroup" aria-label="Producto preparado"></div></div>
+      <div style="display:grid;gap:8px"><span class="lbl">¿Cuántas canecas salieron?</span>
+        <div class="step"><button type="button" id="p-menos" aria-label="Una caneca menos">−</button><input id="p-can" type="text" inputmode="decimal" autocomplete="off" value="1" aria-label="Canecas que salieron"><button type="button" id="p-mas" aria-label="Una caneca más">+</button></div>
+        <small id="p-eq"></small></div>
+      <div style="display:grid;gap:8px"><span class="lbl">¿Qué insumos se gastaron?</span>
+        <div id="p-ins" style="display:grid;gap:8px"></div>
+        <button type="button" class="btn ghost" id="p-add"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>Agregar insumo</span></button></div>
+      <label class="f"><span>Nota (opcional)</span><input id="p-nota" type="text" autocomplete="off" maxlength="120" placeholder="Lote, quién preparó..."></label>
+      <div class="calc" id="p-calc" aria-live="polite"></div>
+      <button type="button" class="btn full big" id="p-ok"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7"/></svg>Registrar producción</button>
+      <p class="status" id="p-st" role="status"></p>
+    </section>
+    <section class="card" id="p-listo" hidden>
+      <div class="listo">
+        <span class="ok-ic"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7"/></svg></span>
+        <h1>Producción registrada</h1>
+        <p class="sub" id="p-resumen"></p>
+        <button type="button" class="btn full big" id="p-otra"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Registrar otra tanda</button>
+      </div>
+    </section>
+    <div class="foot"><button type="button" class="btn ghost" id="p-inv"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg><span>Ver todo el inventario</span></button></div>
+  </div>
+
   <!-- Aplicación -->
   <div id="vista-app" hidden style="display:grid;gap:14px">
     <header class="top">
       <span class="mark" aria-hidden="true">AT</span>
-      <div class="brand"><b>Asepsia Total</b><small id="t-hora">Inventario de ejemplo</small></div>
+      <div class="brand"><b>Asepsia Total <span class="rol" id="t-rol"></span></b><small id="t-hora">Inventario de ejemplo</small></div>
       <span class="pill" id="estado">Conectando</span>
     </header>
 
-    <section class="card">
+    <section class="card" id="rev" hidden>
+      <div class="card-h"><h2>Por revisar <span class="chip warn" id="rev-n"></span></h2>
+        <button type="button" class="btn ghost" id="rev-todo"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7"/></svg><span>Aprobar todo</span></button></div>
+      <p class="mut">Lo que registró la empleada. Ya cuenta en el inventario: apruébelo, o anúlelo si está mal y regístrelo bien.</p>
+      <ol class="mov" id="rev-lista"></ol>
+    </section>
+    <p class="status" id="rev-st" role="status" style="padding:0 4px"></p>
+
+    <section class="card" id="mis-pend" hidden><p id="mis-pend-t"></p></section>
+
+    <section class="card" id="cam-card">
       <div class="card-h"><h2>Cámara del PC</h2>
         <button type="button" class="btn ghost" id="cam-btn"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 10l5-3v10l-5-3zM3 7h12v10H3z"/></svg><span>Ver en vivo</span></button></div>
       <div class="cam"><img id="cam-img" alt="Imagen en vivo de la cámara del PC" hidden><p id="cam-msg">La cámara está apagada. Toque Ver en vivo para encenderla.</p></div>
@@ -163,6 +233,8 @@ details[open] summary{margin-bottom:10px}
 
     <div class="foot">
       <small>Ejemplo de prueba: el inventario es un Excel del PC y la cámara es la del PC. Funciona mientras el puente esté abierto en el PC.</small>
+      <button type="button" class="btn ghost" id="desc-emp" hidden><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM17 8l5 5M22 8l-5 5"/></svg><span>Desconectar el celular de la empleada</span></button>
+      <p class="status" id="desc-st" role="status"></p>
       <button type="button" class="btn ghost" id="salir"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4H5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h5M15 7l5 5-5 5M20 12H9"/></svg><span>Desconectar este celular</span></button>
     </div>
   </div>
@@ -191,13 +263,20 @@ function num(v){ v = String(v || '').trim().replace(/\s/g, ''); if (!v) return 0
 function hora(d){ d = d || new Date(); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0') + ':' + String(d.getSeconds()).padStart(2, '0'); }
 
 /* --- Emparejar desde el código QR (#s=dirección&k=clave) --- */
-(function(){
+var IR = 'asepsia-ir';
+function esProd(){ return location.hash === '#produccion'; }
+function leerHash(){
   var h = new URLSearchParams(location.hash.slice(1));
   if (h.get('s') && h.get('k')){
     cfg = {s: limpiaURL(h.get('s')), k: h.get('k')}; guardar();
-    history.replaceState(null, '', location.pathname + location.search);
+    // Si antes tocaron el sticker sin estar conectados, al emparejar se sigue a producción.
+    var ir = ''; try { ir = localStorage.getItem(IR) || ''; localStorage.removeItem(IR); } catch(e){}
+    history.replaceState(null, '', location.pathname + location.search + (ir === 'produccion' ? '#produccion' : ''));
+  } else if (esProd() && !(cfg.s && cfg.k)){
+    try { localStorage.setItem(IR, 'produccion'); } catch(e){}
   }
-})();
+}
+leerHash();
 
 /* --- Llamadas al puente --- */
 function api(ruta, op){
@@ -220,18 +299,19 @@ function redescubrir(){
     .catch(function(){ return false; });
 }
 
-function estado(cls, txt){ var p = $('#estado'); p.className = 'pill' + (cls ? ' ' + cls : ''); p.textContent = txt; }
+function estado(cls, txt){ ['#estado', '#p-estado'].forEach(function(s){ var p = $(s); p.className = 'pill' + (cls ? ' ' + cls : ''); p.textContent = txt; }); }
+function horaTxt(t){ $('#t-hora').textContent = t; $('#p-hora').textContent = t; }
 
 function refrescar(){
   if (ocupado) return Promise.resolve();
   return api('/api/inventario').then(function(d){
     datos = d; conectado = true; fallos = 0; pintar();
-    estado('ok', 'Conectado al PC'); $('#t-hora').textContent = 'Actualizado ' + hora();
+    estado('ok', 'Conectado al PC'); horaTxt('Actualizado ' + hora());
   }).catch(function(e){
-    conectado = false;
-    if (e.clave){ estado('bad', 'Clave incorrecta'); $('#t-hora').textContent = e.message; return; }
+    conectado = false; if (!$('#vista-prod').hidden) previaProd();
+    if (e.clave){ estado('bad', 'Clave incorrecta'); horaTxt(e.message); return; }
     fallos++; estado('bad', 'Sin conexión');
-    $('#t-hora').textContent = 'Revise que el puente esté abierto en el PC';
+    horaTxt('Revise que el puente esté abierto en el PC');
     if (fallos === 1 || fallos % 4 === 0) return redescubrir().then(function(cambio){ if (cambio) return refrescar(); });
   });
 }
@@ -247,10 +327,184 @@ function pintar(){
   $('#inv-info').textContent = datos.productos.length + ' productos';
   $('#mov').innerHTML = datos.movimientos.length ? datos.movimientos.map(function(m){
     return '<li><div class="l1"><span>' + esc(m.tipo) + ' · ' + esc(m.producto) + '</span><span>' + (m.cantidad > 0 ? '+' : '') + fmt(m.cantidad) + ' ' + esc(m.unidad) + '</span></div>' +
-      '<div class="l2">' + esc(m.fecha) + ' ' + esc(m.hora) + ' · ' + esc(m.desde) + (m.nota ? ' · ' + esc(m.nota) : '') + '</div></li>';
+      '<div class="l2">' + esc(m.fecha) + ' ' + esc(m.hora) + ' · ' + esc(m.quien || m.desde) + (m.nota ? ' · ' + esc(m.nota) : '') + ' ' + chipRev(m.revision) + '</div></li>';
   }).join('') : '<li class="empty">Todavía no hay movimientos.</li>';
   opciones();
+  if (!$('#vista-prod').hidden) pintarProd(false);
+  var duena = datos.rol === 'Dueña';
+  $('#t-rol').textContent = datos.rol ? '· ' + datos.rol : '';
+  $('#cam-card').hidden = !duena; if (!duena && camOn) camara(false);
+  $('#desc-emp').hidden = !duena;
+  pintarRevision();
 }
+function chipRev(r){
+  if (!r) return '';
+  var cls = r === 'Por revisar' ? 'warn' : (r.indexOf('Anulado') === 0 ? '' : 'neu');
+  return '<span class="chip ' + cls + '">' + esc(r) + '</span>';
+}
+
+/* --- Revisión de la dueña --- */
+var confirmarAnular = '', anularT = null;
+function pintarRevision(){
+  var pend = datos.pendientes || [], duena = datos.rol === 'Dueña', hoy = new Date().toISOString().slice(0, 10);
+  $('#rev').hidden = !(duena && pend.length);
+  $('#rev-n').textContent = pend.length;
+  $('#rev-todo').hidden = pend.length < 2;
+  $('#rev-lista').innerHTML = pend.map(function(g){
+    var conf = confirmarAnular === g.id;
+    return '<li><div class="l1"><span>' + esc(g.quien) + ' · ' + esc(g.hora) + (g.fecha !== hoy ? ' · ' + esc(g.fecha) : '') + '</span></div>' +
+      g.filas.map(function(f){ return '<div class="l2">' + esc(f.tipo) + ' · ' + esc(f.producto) + ' <b>' + (f.cantidad > 0 ? '+' : '') + fmt(f.cantidad) + ' ' + esc(f.unidad) + '</b>' + (f.nota ? ' · ' + esc(f.nota) : '') + '</div>'; }).join('') +
+      '<div class="rev-b"><button type="button" class="btn ghost" data-rev="aprobar" data-id="' + esc(g.id) + '"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7"/></svg>Aprobar</button>' +
+      '<button type="button" class="btn ghost mal" data-rev="anular" data-id="' + esc(g.id) + '"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>' + (conf ? 'Toque otra vez para anular' : 'Anular') + '</button></div></li>';
+  }).join('');
+  var mios = datos.pendientes_n || 0;
+  $('#mis-pend').hidden = datos.rol !== 'Empleada' || !mios;
+  $('#mis-pend-t').textContent = mios === 1 ? 'Tiene 1 registro esperando que la jefa lo revise. Ya cuenta en el inventario.' : 'Tiene ' + mios + ' registros esperando que la jefa los revise. Ya cuentan en el inventario.';
+}
+function revisarApi(id, accion){
+  var st = $('#rev-st'); ocupado = true; st.className = 'status'; st.textContent = 'Guardando...';
+  api('/api/revision', {cuerpo:{id:id, accion:accion}}).then(function(d){
+    datos = d; ocupado = false; confirmarAnular = ''; pintar();
+    st.className = 'status ok'; st.textContent = accion === 'anular' ? 'Anulado. El inventario volvió a como estaba y quedó la constancia.' : 'Aprobado.';
+  }).catch(function(e){ ocupado = false; st.className = 'status bad'; st.textContent = e.puente || e.clave ? e.message : 'No llegó al PC. Vuelva a intentar.'; });
+}
+$('#rev-lista').addEventListener('click', function(e){
+  var b = e.target.closest('button[data-rev]'); if (!b) return;
+  var id = b.dataset.id;
+  if (b.dataset.rev === 'anular' && confirmarAnular !== id){
+    confirmarAnular = id; pintarRevision(); clearTimeout(anularT);
+    anularT = setTimeout(function(){ confirmarAnular = ''; pintarRevision(); }, 4000); return;
+  }
+  revisarApi(id, b.dataset.rev);
+});
+$('#rev-todo').addEventListener('click', function(){ revisarApi('', 'aprobar_todo'); });
+var confirmarDesc = false;
+$('#desc-emp').addEventListener('click', function(){
+  var t = $('#desc-emp span'), st = $('#desc-st');
+  if (!confirmarDesc){ confirmarDesc = true; t.textContent = 'Toque otra vez para desconectarla'; setTimeout(function(){ confirmarDesc = false; t.textContent = 'Desconectar el celular de la empleada'; }, 4000); return; }
+  confirmarDesc = false; t.textContent = 'Desconectar el celular de la empleada';
+  api('/api/empleada/desconectar', {cuerpo:{}}).then(function(){
+    st.className = 'status ok'; st.textContent = 'Listo: ese celular ya no entra. Para conectar otro, escanee en el PC el código nuevo de la empleada.';
+  }).catch(function(e){ st.className = 'status bad'; st.textContent = e.puente || e.clave ? e.message : 'No llegó al PC. Vuelva a intentar.'; });
+});
+
+/* --- Producción: canecas que salieron e insumos que se gastaron, en un solo registro --- */
+var prod = {codigo:'', insumos:[]}, nProd = -1;
+function graneles(){ return datos.productos.filter(function(p){ return p.caneca && p.unidad !== 'und'; }); }
+function insumosPosibles(){ return datos.productos.filter(function(p){ return p.unidad !== 'und' && !p.origen && p.codigo !== prod.codigo; }); }
+function porCaneca(p){ return !!(p && p.caneca); }
+function pasoDe(p){ return porCaneca(p) ? 0.25 : (p && p.unidad === 'ml' ? 50 : 1); }
+function unidadIns(p){ return porCaneca(p) ? 'canecas' : (p ? p.unidad : ''); }
+function nuevaProd(){
+  prod.insumos = []; $('#p-can').value = '1'; $('#p-nota').value = ''; $('#p-st').textContent = '';
+  $('#p-form').hidden = false; $('#p-listo').hidden = true; pintarProd(true);
+}
+function pintarProd(todo){
+  var gs = graneles();
+  if (!gs.length){ $('#p-prod').innerHTML = '<p class="mut">Cargando productos del PC...</p>'; nProd = -1; previaProd(); return; }
+  if (!prod.codigo || !prodPorCodigo(prod.codigo)) prod.codigo = gs[0].codigo;
+  if (todo || nProd !== gs.length){
+    nProd = gs.length;
+    $('#p-prod').innerHTML = gs.map(function(p){
+      return '<button type="button" class="opt" role="radio" data-c="' + esc(p.codigo) + '" aria-checked="' + (p.codigo === prod.codigo) + '">' + esc(p.producto.replace(/\s*\(granel\)/i, '')) + '<small class="mut">Hay ' + fmt(p.existencia / p.caneca) + ' canecas</small></button>';
+    }).join('');
+    pintarInsumos();
+  }
+  previaProd();
+}
+function pintarInsumos(){
+  var lista = insumosPosibles();
+  prod.insumos = prod.insumos.filter(function(i){ return i.codigo !== prod.codigo; });
+  $('#p-ins').innerHTML = prod.insumos.length ? prod.insumos.map(function(it, i){
+    var p = prodPorCodigo(it.codigo);
+    return '<div class="ins" data-i="' + i + '"><div class="ins-h"><select data-k="cod" aria-label="Insumo">' + lista.map(function(o){ return '<option value="' + esc(o.codigo) + '"' + (o.codigo === it.codigo ? ' selected' : '') + '>' + esc(o.producto.replace(/\s*\(granel\)/i, '')) + '</option>'; }).join('') + '</select>' +
+      '<button type="button" class="quitar" data-k="quitar" aria-label="Quitar este insumo"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>' +
+      '<div class="q"><div class="step"><button type="button" data-k="menos" aria-label="Menos">−</button><input data-k="cant" type="text" inputmode="decimal" autocomplete="off" value="' + esc(it.cant) + '" aria-label="Cantidad gastada"><button type="button" data-k="mas" aria-label="Más">+</button></div><span class="u">' + esc(unidadIns(p)) + '</span></div>' +
+      '<small class="mut" data-k="eq"></small></div>';
+  }).join('') : '<p class="mut">Ninguno todavía. Agregue lo que se gastó: alcohol, cloro, esencia...</p>';
+}
+function previaProd(){
+  var el = $('#p-calc'), b = $('#p-ok');
+  function salir(cls, txt){ el.className = 'calc' + (cls ? ' err' : ''); el.innerHTML = txt; b.disabled = true; return null; }
+  var p = prodPorCodigo(prod.codigo);
+  if (!p) return salir(false, 'Cargando productos del PC...');
+  var c = num($('#p-can').value);
+  if (isNaN(c) || c <= 0){ $('#p-eq').textContent = ''; return salir(true, 'Escriba cuántas canecas salieron, por ejemplo 2 o 2,5.'); }
+  var entra = c * p.caneca;
+  $('#p-eq').textContent = fmt(c) + ' caneca' + (c === 1 ? '' : 's') + ' = ' + fmt(entra) + ' ' + p.unidad;
+  var lineas = ['Entran <b>' + fmt(entra) + ' ' + esc(p.unidad) + '</b> de ' + esc(p.producto.replace(/\s*\(granel\)/i, '').toLowerCase()) + '.'], suma = {}, envio = [], error = '';
+  document.querySelectorAll('#p-ins .ins').forEach(function(div){
+    var it = prod.insumos[+div.dataset.i], o = prodPorCodigo(it.codigo), q = num(it.cant), eq = div.querySelector('[data-k="eq"]');
+    if (!o){ return; }
+    if (isNaN(q) || q <= 0){ eq.textContent = ''; error = error || 'Escriba cuánto se gastó de ' + o.producto.replace(/\s*\(granel\)/i, '').toLowerCase() + ', o quítelo.'; return; }
+    var base = porCaneca(o) ? q * o.caneca : q;
+    eq.textContent = porCaneca(o) ? fmt(q) + ' caneca' + (q === 1 ? '' : 's') + ' = ' + fmt(base) + ' ' + o.unidad : 'Hay ' + fmt(o.existencia) + ' ' + o.unidad;
+    suma[o.codigo] = (suma[o.codigo] || 0) + base;
+    envio.push({codigo:o.codigo, cantidad:q, en:porCaneca(o) ? 'canecas' : 'unidad'});
+  });
+  if (error) return salir(true, esc(error));
+  for (var cod in suma){
+    var o2 = prodPorCodigo(cod);
+    if (suma[cod] > o2.existencia + 1e-9) return salir(true, 'No alcanza ' + esc(o2.producto.replace(/\s*\(granel\)/i, '').toLowerCase()) + ': hay ' + fmt(o2.existencia) + ' ' + esc(o2.unidad) + ' y se gastan ' + fmt(suma[cod]) + '.');
+    lineas.push('Salen <b>' + fmt(suma[cod]) + ' ' + esc(o2.unidad) + '</b> de ' + esc(o2.producto.replace(/\s*\(granel\)/i, '').toLowerCase()) + '. Quedan ' + fmt(o2.existencia - suma[cod]) + ' ' + esc(o2.unidad) + '.');
+  }
+  if (!envio.length) lineas.push('Sin insumos descontados.');
+  el.className = 'calc'; el.innerHTML = lineas.join('<br>');
+  b.disabled = !conectado || ocupado;
+  return {canecas:c, insumos:envio, texto:lineas.join(' ').replace(/<[^>]+>/g, '')};
+}
+function registrarProd(){
+  var r = previaProd(); if (!r) return;
+  var st = $('#p-st'), b = $('#p-ok');
+  b.disabled = true; ocupado = true; st.className = 'status'; st.textContent = 'Guardando en el Excel...';
+  api('/api/produccion', {cuerpo:{producto:prod.codigo, canecas:r.canecas, insumos:r.insumos, nota:$('#p-nota').value.trim()}})
+    .then(function(d){
+      datos = d; ocupado = false; pintar();
+      $('#p-resumen').textContent = r.texto + ' Quedó en el Excel a las ' + hora().slice(0, 5) + '.' + (datos.rol === 'Empleada' ? ' La jefa lo revisa en su celular.' : '');
+      $('#p-form').hidden = true; $('#p-listo').hidden = false; st.textContent = '';
+      try { if (navigator.vibrate) navigator.vibrate(80); } catch(e){}
+      window.scrollTo(0, 0);
+    })
+    .catch(function(e){ ocupado = false; st.className = 'status bad'; st.textContent = e.puente || e.clave ? e.message : 'No llegó al PC. Revise la conexión y vuelva a intentar.'; previaProd(); });
+}
+// Para los campos: sin punto de miles, porque num() leería 1.000 como 1.
+function fmtIn(v){ return String(Math.round(v * 100) / 100).replace('.', ','); }
+function pasoCanecas(d){ var v = num($('#p-can').value); v = isNaN(v) ? 0 : v; $('#p-can').value = fmtIn(Math.max(0, Math.round((v + d) * 4) / 4)); previaProd(); }
+$('#p-menos').addEventListener('click', function(){ pasoCanecas(-0.5); });
+$('#p-mas').addEventListener('click', function(){ pasoCanecas(0.5); });
+$('#p-can').addEventListener('input', previaProd);
+$('#p-prod').addEventListener('click', function(e){
+  var b = e.target.closest('.opt'); if (!b) return;
+  prod.codigo = b.dataset.c;
+  document.querySelectorAll('#p-prod .opt').forEach(function(x){ x.setAttribute('aria-checked', x === b ? 'true' : 'false'); });
+  pintarInsumos(); previaProd();
+});
+$('#p-add').addEventListener('click', function(){
+  var lista = insumosPosibles(), usados = prod.insumos.map(function(i){ return i.codigo; });
+  var libre = lista.filter(function(o){ return usados.indexOf(o.codigo) < 0; })[0] || lista[0];
+  if (!libre) return;
+  prod.insumos.push({codigo:libre.codigo, cant:porCaneca(libre) ? '1' : String(pasoDe(libre) * 4)});
+  pintarInsumos(); previaProd();
+  var ult = document.querySelector('#p-ins .ins:last-child input'); if (ult) ult.focus();
+});
+$('#p-ins').addEventListener('click', function(e){
+  var b = e.target.closest('button[data-k]'); if (!b) return;
+  var div = b.closest('.ins'), i = +div.dataset.i, it = prod.insumos[i];
+  if (b.dataset.k === 'quitar'){ prod.insumos.splice(i, 1); pintarInsumos(); previaProd(); return; }
+  var o = prodPorCodigo(it.codigo), paso = pasoDe(o), v = num(it.cant); v = isNaN(v) ? 0 : v;
+  v = Math.max(0, Math.round((v + (b.dataset.k === 'mas' ? paso : -paso)) / paso) * paso);
+  it.cant = fmtIn(v); div.querySelector('input').value = it.cant; previaProd();
+});
+$('#p-ins').addEventListener('input', function(e){ var div = e.target.closest('.ins'); if (!div) return; prod.insumos[+div.dataset.i].cant = e.target.value; previaProd(); });
+$('#p-ins').addEventListener('change', function(e){
+  if (e.target.dataset.k !== 'cod') return;
+  var div = e.target.closest('.ins'), it = prod.insumos[+div.dataset.i], o = prodPorCodigo(e.target.value);
+  it.codigo = e.target.value; it.cant = porCaneca(o) ? '1' : String(pasoDe(o) * 4);
+  pintarInsumos(); previaProd();
+});
+$('#p-ok').addEventListener('click', registrarProd);
+$('#p-otra').addEventListener('click', nuevaProd);
+$('#p-inv').addEventListener('click', function(){ history.pushState(null, '', location.pathname + location.search); mostrar(); });
 
 /* --- Formulario --- */
 function opciones(){
@@ -293,7 +547,7 @@ function registrar(){
     .then(function(d){
       datos = d; ocupado = false; pintar();
       $('#f-cant').value = ''; $('#f-nota').value = ''; previa();
-      st.className = 'status ok'; st.textContent = 'Registrado en el Excel a las ' + hora().slice(0, 5) + '.';
+      st.className = 'status ok'; st.textContent = 'Registrado en el Excel a las ' + hora().slice(0, 5) + '.' + (datos.rol === 'Empleada' ? ' Ya cuenta en el inventario y la jefa lo revisa.' : '');
     })
     .catch(function(e){ ocupado = false; st.className = 'status bad'; st.textContent = e.puente || e.clave ? e.message : 'No llegó al PC. Revise la conexión y vuelva a intentar.'; previa(); });
 }
@@ -333,10 +587,17 @@ function cuadro(){
 
 /* --- Vistas --- */
 function mostrar(){
-  var hay = !!(cfg.s && cfg.k);
-  $('#vista-conectar').hidden = hay; $('#vista-app').hidden = !hay;
-  if (hay){ estado('', 'Conectando'); refrescar(); }
+  var hay = !!(cfg.s && cfg.k), pr = esProd();
+  $('#vista-conectar').hidden = hay; $('#vista-app').hidden = !hay || pr; $('#vista-prod').hidden = !hay || !pr;
+  $('#c-prod').hidden = !pr;
+  if (hay){
+    estado('', 'Conectando');
+    if (pr){ camara(false); nuevaProd(); }
+    refrescar(); window.scrollTo(0, 0);
+  }
 }
+window.addEventListener('hashchange', function(){ leerHash(); mostrar(); });
+window.addEventListener('popstate', mostrar);
 
 $('#c-ok').addEventListener('click', function(){
   var u = limpiaURL($('#c-url').value), k = $('#c-clave').value.trim();
